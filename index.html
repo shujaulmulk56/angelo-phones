@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Angelo Phones | Smartphones</title>
+<style>
+:root{color-scheme:dark;--bg:#0d0f14;--card:#171a22;--line:#2a2f3d;--ink:#f3f4f8;--mut:#9aa1b5;--blue:#3d5afe}
+*{box-sizing:border-box;margin:0}body{background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,sans-serif}
+.w{max-width:1100px;margin:auto;padding:0 16px}
+header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);z-index:2}
+header .w{display:flex;align-items:center;gap:8px;padding-block:12px}
+.logo{font-weight:900;font-size:20px;margin-right:auto}.logo b{color:#7c8cff}
+button,input,select,textarea{font:inherit;color:inherit;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:9px 12px;max-width:100%}
+button{cursor:pointer;font-weight:600}.p{background:var(--blue);border-color:var(--blue);color:#fff}button:disabled{opacity:.45}
+.hero{margin-top:16px;padding:36px 24px;border-radius:20px;background:linear-gradient(120deg,#141c4a,#5468ff)}
+h1{font-size:clamp(30px,8vw,54px);line-height:1.08}.hero p{margin:14px 0 20px;max-width:44ch}
+h2{margin:30px 0 12px}.tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.tools input{flex:1;min-width:180px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:6px}
+.pic{height:150px;border-radius:12px;background:#222734;display:grid;place-items:center;font-size:44px;overflow:hidden}.pic img{width:100%;height:100%;object-fit:contain}
+small{color:var(--mut)}.price{font-size:18px;font-weight:800}
+.info{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:34px 0}
+footer{border-top:1px solid var(--line);padding:24px;text-align:center;color:var(--mut)}
+dialog{color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:18px;width:min(560px,94vw);padding:18px;max-height:90vh}
+dialog::backdrop{background:#000a}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)}
+form{display:grid;gap:8px;margin:12px 0}
+</style></head><body>
+<header><div class="w"><span class="logo">ANGELO <b>PHONES.</b></span><button id="cartBtn">Cart 0</button><button id="adminBtn">Admin</button></div></header>
+<main class="w">
+<div class="hero"><h1>Find your next smartphone.</h1><p>Different brands of smartphones for every budget.</p><a href="#shop"><button>Explore phones</button></a></div>
+<h2 id="shop">Popular smartphones</h2>
+<div class="tools"><input id="q" placeholder="Search phone or brand" aria-label="Search"><select id="brand" aria-label="Brand"></select>
+<select id="sort" aria-label="Sort"><option value="">Featured</option><option value="1">Price: low to high</option><option value="-1">Price: high to low</option></select></div>
+<div class="grid" id="grid"></div>
+<div class="info"><div class="card"><b>Convenient ordering</b><small>Choose your phone and send the order on WhatsApp.</small></div><div class="card"><b>Clear prices and stock</b><small>See what is available before you visit.</small></div><div class="card"><b>Friendly support</b><small>Message us with any question before you order.</small></div></div>
+</main>
+<footer>© <span id="yr"></span> Angelo Phones · Buyoga, Rwanda</footer>
+<dialog id="dlg"></dialog>
+<script type="module">
+/* ===== SETTINGS ===== */
+const WHATSAPP = '250796361201';          // country code + number, digits only
+const CURRENCY = 'RWF';
+const firebaseConfig = {
+  apiKey: "AIzaSyAKD4yMhz1qvWD6pwCAG0pD-4qTwqhP2YE",
+  authDomain: "smartzone-d1b8f.firebaseapp.com",
+  projectId: "smartzone-d1b8f",
+  storageBucket: "smartzone-d1b8f.firebasestorage.app",
+  messagingSenderId: "837248402701",
+  appId: "1:837248402701:web:3c9f74be676eaf687b9c44"
+};
+/* ==================== */
+const $=id=>document.getElementById(id), dlg=$('dlg');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const say=m=>{const t=document.createElement('div');t.textContent=m;t.setAttribute('role','status');t.style.cssText='position:fixed;left:16px;right:16px;bottom:16px;background:#3d5afe;color:#fff;padding:12px;border-radius:10px';(dlg.open?dlg:document.body).append(t);setTimeout(()=>t.remove(),3000)};
+const money=n=>CURRENCY+' '+Number(n).toLocaleString('en-US');
+const SAMPLE=[['Apple','iPhone 13','128GB',550000,9],['Samsung','Galaxy A55','256GB',420000,10],['Xiaomi','Redmi 13C','128GB',130000,15],['Tecno','Spark 30','128GB',160000,0],['Apple','iPhone 15 Pro','256GB',1300000,4],['Samsung','Galaxy S24 Ultra','256GB',1250000,5],['Google','Pixel 8','128GB',650000,4],['Infinix','Hot 50','128GB',150000,12]].map(([brand,name,spec,price,stock],i)=>({id:'s'+i,brand,name,spec,price,stock,img:''}));
+let items=[], cart={}, db;
+
+// Data layer: Firebase when configured, otherwise this browser only (demo)
+async function start(){
+  if(!firebaseConfig){
+    try{items=JSON.parse(localStorage.getItem('sz'))||SAMPLE}catch{items=SAMPLE}
+    db={admin:true,
+      save:async p=>{p.id||=String(Date.now());const i=items.findIndex(x=>x.id===p.id);i<0?items.push(p):items[i]=p;persist()},
+      del:async id=>{items=items.filter(x=>x.id!==id);persist()}};
+    return render();
+  }
+  const v='https://www.gstatic.com/firebasejs/10.12.0/firebase-';
+  const [A,F,U]=await Promise.all(['app','firestore','auth'].map(m=>import(v+m+'.js')));
+  const app=A.initializeApp(firebaseConfig), fs=F.getFirestore(app), auth=U.getAuth(app);
+  db={admin:false,
+    login:(e,p)=>U.signInWithEmailAndPassword(auth,e,p),
+    logout:()=>U.signOut(auth),
+    save:({id,...p})=>id?F.setDoc(F.doc(fs,'products',id),p):F.addDoc(F.collection(fs,'products'),p),
+    del:id=>F.deleteDoc(F.doc(fs,'products',id))};
+  U.onAuthStateChanged(auth,u=>{db.admin=!!u;if(dlg.open&&dlg.dataset.v==='admin')admin()});
+  F.onSnapshot(F.collection(fs,'products'),s=>{items=s.docs.map(d=>({...d.data(),id:d.id}));render();if(dlg.open&&dlg.dataset.v==='admin'&&!$('pf')?.name.value)admin()},()=>$('grid').textContent='Could not load products. Please refresh.');
+}
+function persist(){try{localStorage.setItem('sz',JSON.stringify(items))}catch{say('Browser storage is full. Use smaller images.')}render()}
+
+function render(){
+  const b=$('brand').value;
+  $('brand').innerHTML='<option value="">All brands</option>'+[...new Set(items.map(p=>p.brand))].sort().map(x=>`<option>${esc(x)}</option>`).join('');
+  $('brand').value=b;
+  const q=$('q').value.toLowerCase(), s=+$('sort').value;
+  const list=items.filter(p=>(!$('brand').value||p.brand===$('brand').value)&&(p.brand+' '+p.name).toLowerCase().includes(q));
+  if(s)list.sort((a,c)=>(a.price-c.price)*s);
+  $('grid').innerHTML=list.map(p=>`<article class="card"><div class="pic">${p.img?`<img src="${esc(p.img)}" alt="${esc(p.name)}" loading="lazy">`:'📱'}</div><small>${esc(p.brand)}</small><b>${esc(p.name)}</b><small>${esc(p.spec)}</small><span class="price">${money(p.price)}</span><small>${p.stock>0?p.stock+' in stock':'Out of stock'}</small><button class="p" data-add="${esc(p.id)}" ${p.stock>0?'':'disabled'}>Add to cart</button><button data-ask="${esc(p.id)}">Enquire</button></article>`).join('')||'<p>No phones found.</p>';
+  $('cartBtn').textContent='Cart '+Object.values(cart).reduce((a,n)=>a+n,0);
+}
+const send=text=>WHATSAPP?open(`https://wa.me/${WHATSAPP}?text=${encodeURIComponent(text)}`,'_blank'):say('WhatsApp number is not set yet.');
+function show(view,html){dlg.dataset.v=view;dlg.innerHTML=html+'<button data-close>Close</button>';dlg.open||dlg.showModal()}
+
+function cartView(){
+  const rows=Object.entries(cart).map(([id,n])=>({p:items.find(x=>x.id===id),n})).filter(r=>r.p);
+  const total=rows.reduce((a,r)=>a+r.p.price*r.n,0);
+  show('cart','<h2>Your cart</h2>'+(rows.map(r=>`<div class="row"><span>${esc(r.p.name)} × ${r.n}<br><small>${money(r.p.price*r.n)}</small></span><button data-rm="${esc(r.p.id)}">Remove</button></div>`).join('')+(rows.length?`<p class="price">Total ${money(total)}</p><form id="of"><input name="n" placeholder="Your name" required><input name="a" placeholder="Delivery address" required><button class="p">Order on WhatsApp</button></form>`:'<p>Your cart is empty.</p>')));
+  const f=$('of'); if(f)f.onsubmit=e=>{e.preventDefault();send(`Order from ${f.n.value}, ${f.a.value}\n`+rows.map(r=>`${r.p.name} x ${r.n}`).join('\n')+`\nTotal: ${money(total)}`)};
+}
+function admin(edit){
+  if(!db)return;
+  if(!db.admin){
+    show('admin','<h2>Admin login</h2><form id="lf"><input name="e" type="email" placeholder="Email" required><input name="p" type="password" placeholder="Password" required><button class="p">Log in</button></form>');
+    $('lf').onsubmit=e=>{e.preventDefault();db.login(e.target.e.value,e.target.p.value).catch(()=>say('Wrong email or password.'))};return;
+  }
+  const p=items.find(x=>x.id===edit)||{};
+  const field=(k,l,t='text')=>`<input name="${k}" type="${t}" min="0" placeholder="${l}" aria-label="${l}" value="${esc(p[k])}" required>`;
+  show('admin',`<h2>${p.id?'Edit phone':'Add phone'}</h2>${firebaseConfig?'<button data-out>Log out</button>':'<small>Demo mode: changes stay on this device only.</small>'}<form id="pf">${field('brand','Brand')}${field('name','Model')}${field('spec','Storage / colour')}${field('price','Price','number')}${field('stock','Stock','number')}<label>Photo <input type="file" name="file" accept="image/*"></label><button class="p">Save</button></form>`+items.map(x=>`<div class="row"><span>${esc(x.name)}<br><small>${money(x.price)}, stock ${x.stock}</small></span><span><button data-edit="${esc(x.id)}">Edit</button> <button data-del="${esc(x.id)}">Delete</button></span></div>`).join(''));
+  $('pf').onsubmit=async e=>{e.preventDefault();const f=e.target.elements, file=f.file.files[0];
+    try{
+      const data={brand:f.brand.value.trim(),name:f.namedItem('name').value.trim(),spec:f.spec.value.trim(),price:+f.price.value,stock:+f.stock.value,img:file?await shrink(file):p.img||''};
+      if(p.id)data.id=p.id;
+      await db.save(data);admin();
+    }catch{say('Could not save. Please try again.')}};
+}
+async function shrink(file){const i=await createImageBitmap(file),k=Math.min(1,600/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);return c.toDataURL('image/webp',.8)}
+
+document.addEventListener('click',e=>{
+  const t=e.target.closest('button');if(!t)return;const d=t.dataset, find=id=>items.find(x=>x.id===id);
+  if(d.add){cart[d.add]=Math.min((cart[d.add]||0)+1,find(d.add).stock);render()}
+  if(d.ask){const p=find(d.ask);send(`Hello Angelo Phones, is the ${p.name} (${money(p.price)}) available?`)}
+  if(t.id==='cartBtn')cartView();
+  if(t.id==='adminBtn')admin();
+  if(d.rm){delete cart[d.rm];render();cartView()}
+  if(d.edit){admin(d.edit);dlg.scrollTop=0}
+  if(d.del){if(!d.sure){d.sure=1;t.textContent='Tap again to delete'}else db.del(d.del).then(()=>admin()).catch(()=>say('Could not delete.'))}
+  if('out' in d)db.logout();
+  if('close' in d)dlg.close();
+});
+$('q').oninput=$('brand').onchange=$('sort').onchange=render;
+$('yr').textContent=new Date().getFullYear();
+start().catch(()=>$('grid').textContent='Could not connect. Check your internet and settings.');
+</script></body></html>
